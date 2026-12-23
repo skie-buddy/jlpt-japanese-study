@@ -1,7 +1,8 @@
 # JLPT Japanese Study (N5–N1)
 
-Simple static study lists: vocabulary, kanji and grammar for JLPT N5, N4, N3, N2 and N1.
-No flashcards, quizzes, AI, dashboards or accounts — open a level, study the lists, tick items as learned.
+Simple static study lists: vocabulary, kanji and grammar for JLPT N5, N4, N3, N2 and N1,
+plus a Game Mode to guess vocabulary and kanji. No accounts — open a level, study the
+lists, tick items as learned, then play.
 
 Each vocabulary/kanji list has a **Core** set (curated JLPT estimate — study first) and an
 **Extended** set (more real dictionary entries, level estimated by frequency/kanji difficulty).
@@ -37,6 +38,13 @@ common-mistake notes and 216 points also have a real Tatoeba example sentence.
   progress IDs unchanged); progress counts, export/import, reset with confirmation
 - Data split per level/category in `data/*.json`, lazy-loaded; search index
   loads on first search
+- 🎮 Game Mode (`#/game`): guess vocabulary/kanji meanings and readings (4 choices)
+  for N5, N4, N3, N2, N1 or Mixed; Vocab / Kanji / both; 10 or 20 questions;
+  optional 15-second timer. Single player (score + streak) or two players
+  pass-and-play on the same phone (enter names, alternate turns, winner at the
+  end, rematch). Questions use the local Core lists only, so the game works
+  offline; best score / best streak / games played are saved in localStorage.
+  Learned-checkbox progress is unaffected.
 
 ## Sources & attribution
 - JMdict (EDRDG), CC BY-SA 4.0 — vocabulary; Core level tags curated estimates
