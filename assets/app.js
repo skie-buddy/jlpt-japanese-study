@@ -66,6 +66,9 @@ function progressFor(lv,cat,total){ const m=learned(),pre=lv+"-"+cat[0]+"-"; let
     else if(cat==="grammar"){ if(id.startsWith("ja-g-"+lv.toLowerCase()+"-"))n++; }
     else if(id.startsWith(pre))n++; }
   return {n,total,pct:total?Math.round(n/total*100):0}; }
+const LS_HIDE="jlpt-hide-meanings-v1";
+function hideMeanings(){ try{ const v=localStorage.getItem(LS_HIDE); return v===null?true:v==="1"; }catch(e){ return true; } }
+function setHideMeanings(on){ try{ localStorage.setItem(LS_HIDE,on?"1":"0"); }catch(e){} }
 function checkbox(id){ return `<input type="checkbox" class="learn" data-id="${esc(id)}" ${learned()[id]?"checked":""} aria-label="Mark as learned">`; }
 document.addEventListener("change",e=>{ if(e.target.classList.contains("learn")){ setLearned(e.target.dataset.id,e.target.checked);
   const tr=e.target.closest("tr,.gram"); if(tr)tr.classList.toggle("learned",e.target.checked); updateProgressLine(); }});
@@ -82,7 +85,7 @@ async function home(){ nav(""); counts=counts||await load("counts"); const m=lea
   const sum=k=>LEVELS.reduce((a,lv)=>a+counts[lv][k],0);
   $("#app").innerHTML=`<div class="hero"><div><div class="eyebrow">Your Japanese study companion</div><h1>Learn Japanese<br>step by step.</h1></div><div class="heroJp" aria-hidden="true">日本語</div></div>
   <h2 style="margin-top:0">JLPT Japanese Study Lists</h2>
-  <p class="sub">Simple, organised lists for JLPT N5, N4, N3, N2 and N1. Open a level, study its vocabulary, kanji and grammar, tick the checkbox when you have learned an item, then move to the next level. Total: <strong>${totAll.toLocaleString()} items</strong> (${sum("vocab").toLocaleString()} vocabulary · ${sum("kanji").toLocaleString()} kanji · ${sum("grammar")} grammar). Each list has a <strong>Core</strong> set (curated JLPT estimate — study these first) and an <strong>Extended</strong> set (more real dictionary words/kanji, level estimated by frequency and kanji difficulty).</p>
+  <p class="sub">Simple, organised lists for JLPT N5, N4, N3, N2 and N1. Open a level, study its vocabulary, kanji and grammar, tick the checkbox when you have learned an item, then move to the next level. Lists start in <strong>Hide meanings</strong> study mode — only the word/kanji/pattern shows; tap it to reveal the meaning. Total: <strong>${totAll.toLocaleString()} items</strong> (${sum("vocab").toLocaleString()} vocabulary · ${sum("kanji").toLocaleString()} kanji · ${sum("grammar")} grammar). Each list has a <strong>Core</strong> set (curated JLPT estimate — study these first) and an <strong>Extended</strong> set (more real dictionary words/kanji, level estimated by frequency and kanji difficulty).</p>
   <a class="gameBanner" href="#/game"><span class="gameBannerIcon">🎮</span><span><strong>Game Mode — guess kanji &amp; vocab!</strong><br><span class="count">Single player or two players pass-and-play with a friend · N5–N1</span></span><span class="gameBannerGo">Play →</span></a>
   <div class="levels">${cards}</div>
   <div class="note"><strong>Honest coverage note.</strong> JLPT does not publish a complete official list, so these are community-estimate study lists, not official JLPT lists. Vocabulary and kanji readings/meanings come from JMdict / KANJIDIC2 (EDRDG). Example sentences are real Tatoeba sentences where available (shown per level on each list). Extended vocabulary is real JMdict “common” entries not in the core lists, assigned to a level by frequency band and hardest-kanji difficulty — an estimate, so a few may feel easier or harder than their level. Extended kanji are the remaining jōyō/jinmeiyō/hyōgai kanji from KANJIDIC2 (core already covers almost all jōyō, so lower levels add only a few; N1 adds a large reference set). Grammar explanations are original project content, AI-assisted and not human-reviewed; no extra grammar patterns were invented. See <a href="#/sources">Sources &amp; attribution</a>.</div>
@@ -94,7 +97,11 @@ function controlsHTML(cat){ const sorts=cat==="vocab"?`<option value="study">Stu
   <select id="sortSel" aria-label="Sort">${sorts}</select>
   <select id="learnSel" aria-label="Learned filter"><option value="">All items</option><option value="no">Not learned yet</option><option value="yes">Learned</option></select>
   <select id="setSel" aria-label="Source filter"><option value="">All sources</option><option value="core">Core only</option>${cat!=="grammar"?`<option value="ext">Extended only</option>`:""}<option value="openjlpt">OpenJLPT only</option></select>
-  <span class="count" id="listCount"></span></div><div id="listBody"></div><div class="pager" id="pager"></div>`; }
+  <button type="button" class="ghost" id="hideToggle" aria-pressed="true"></button>
+  <button type="button" class="ghost" id="showAllBtn">Show all</button>
+  <button type="button" class="ghost" id="hideAllBtn">Hide all</button>
+  <span class="count" id="listCount"></span></div>
+  <p class="count" id="hideHint"></p><div id="listBody"></div><div class="pager" id="pager"></div>`; }
 async function levelPage(lv,cat,page,query){ nav(lv); counts=counts||await load("counts"); const c=counts[lv];
   $("#app").innerHTML=`<p class="loading">Loading ${lv} ${cat}…</p>`;
   const coreData=await load(lv+"-"+cat); coreData.forEach(i=>i._set="core");
@@ -116,7 +123,7 @@ async function levelPage(lv,cat,page,query){ nav(lv); counts=counts||await load(
   ${controlsHTML(cat)}`;
   let vocabDict=null;
   if(cat==="grammar"){ const v=await load(lv+"-vocab"); vocabDict=v.filter(x=>x[0].length>=2).sort((a,b)=>b[0].length-a[0].length); }
-  let state={page:page||1,q:query||"",sort:"study",learn:"",set:""};
+  let state={page:page||1,q:query||"",sort:"study",learn:"",set:"",hide:hideMeanings(),open:new Set()};
   const idOf=item=>item._oid||(cat==="vocab"?vid(lv,item):cat==="kanji"?kid(lv,item):gid(item));
   const hay=item=>cat==="vocab"?item.join(" ").toLowerCase():cat==="kanji"?[item[0],item[1],item[2],item[3]].join(" ").toLowerCase():(item.title+" "+item.meaning+" "+item.form+" "+item.explanation).toLowerCase();
   function filtered(){ let rows=data.map((item,i)=>({item,i}));
@@ -137,12 +144,24 @@ async function levelPage(lv,cat,page,query){ nav(lv); counts=counts||await load(
     const slice=rows.slice((state.page-1)*PAGE,state.page*PAGE),m=learned();
     $("#listCount").textContent=`${rows.length.toLocaleString()} items · page ${state.page} of ${pages}`;
     let html="";
-    if(cat==="vocab") html=`<table><thead><tr><th>✓</th><th>Japanese</th><th>Hiragana</th><th>Romaji</th><th>English meaning</th><th>Example</th></tr></thead><tbody>${
-      slice.map(({item:v})=>`<tr class="${m[vid(lv,v)]?"learned":""}"><td>${checkbox(vid(lv,v))}</td><td class="w">${esc(v[0])} <span class="badge ${v._set}">${v._set==="core"?"Core":v._set==="ext"?"Ext":"OpenJLPT"}</span></td><td class="rd">${esc(v[1])}</td><td class="rom">${esc(v[2])}</td><td>${esc(v[3])} <span class="pos">${esc(v[4])}${v[7]?" · "+esc(v[7].replaceAll("domain:","")):""}</span></td><td>${v[5]?`<div class="ex">${v._examples&&v._examples[0]&&v._examples[0].furigana?ojFurigana(v._examples[0].furigana):esc(v[5])}</div><div class="exEn">${esc(v[6])}</div>`:""}${v._other?`<div class="pos">Also: ${esc(v._other)}</div>`:""}</td></tr>`).join("")}</tbody></table>`;
-    else if(cat==="kanji") html=`<table><thead><tr><th>✓</th><th>Kanji</th><th>Meaning</th><th>Onyomi</th><th>Kunyomi</th><th>Example words</th></tr></thead><tbody>${
-      slice.map(({item:k})=>`<tr class="${m[kid(lv,k)]?"learned":""}"><td>${checkbox(kid(lv,k))}</td><td><button class="kanjiBig" data-kanji="${esc(k[0])}" data-set="${k._set}">${esc(k[0])}</button> <span class="badge ${k._set}">${k._set==="core"?"Core":k._set==="ext"?"Ext":"OpenJLPT"}</span></td><td>${esc(k[3])}</td><td class="rd">${esc(k[1]||"—")}</td><td class="rd">${esc(k[2]||"—")}</td><td>${k[6].slice(0,3).map(c=>c[1]?`${esc(c[0])}（${esc(c[1])}）`:esc(c[0])).join("、")}</td></tr>`).join("")}</tbody></table>`;
-    else html=slice.map(({item:g})=>`<details class="gram ${m[gid(g)]?"learned":""}" id="g-${esc(g.id)}"><summary>${checkbox(gid(g))} <strong>${esc(g.title)}</strong> <span class="badge ${g._set}">${g._set==="openjlpt"?"OpenJLPT":"Core"}</span> ${g.meaning?`<span class="mean">— ${esc(g.meaning)}</span>`:""}</summary>
-      <div class="gramBody"><p><span class="form">${esc(g.form)}</span> <span class="pos">${esc(g.category)}</span></p><p>${esc(g.explanation)}</p>
+    if(cat==="vocab") html=`<table><thead><tr><th>✓</th><th>Japanese</th>${state.hide?`<th>Meaning</th>`:`<th>Hiragana</th><th>Romaji</th><th>English meaning</th><th>Example</th>`}</tr></thead><tbody>${
+      slice.map(({item:v})=>{ const id=vid(lv,v), shown=!state.hide||state.open.has(id);
+        const term=`<td class="w">${esc(v[0])} <span class="badge ${v._set}">${v._set==="core"?"Core":v._set==="ext"?"Ext":"OpenJLPT"}</span></td>`;
+        if(!shown) return `<tr class="studyRow ${m[id]?"learned":""}" data-id="${esc(id)}"><td>${checkbox(id)}</td>${term}<td><button type="button" class="ghost showBtn" data-show="${esc(id)}">👁 Show</button></td></tr>`;
+        const detail=`<div class="detail"><span class="rd">${esc(v[1])}</span> <span class="rom">${esc(v[2])}</span><br><strong>${esc(v[3])}</strong> <span class="pos">${esc(v[4])}${v[7]?" · "+esc(v[7].replaceAll("domain:","")):""}</span>${v[5]?`<div class="ex">${v._examples&&v._examples[0]&&v._examples[0].furigana?ojFurigana(v._examples[0].furigana):esc(v[5])}</div><div class="exEn">${esc(v[6])}</div>`:""}${v._other?`<div class="pos">Also: ${esc(v._other)}</div>`:""}</div>`;
+        return state.hide
+          ?`<tr class="studyRow ${m[id]?"learned":""}" data-id="${esc(id)}"><td>${checkbox(id)}</td>${term}<td>${detail}<button type="button" class="ghost hideBtn" data-hide="${esc(id)}">Hide</button></td></tr>`
+          :`<tr class="${m[id]?"learned":""}"><td>${checkbox(id)}</td>${term}<td class="rd">${esc(v[1])}</td><td class="rom">${esc(v[2])}</td><td>${esc(v[3])} <span class="pos">${esc(v[4])}${v[7]?" · "+esc(v[7].replaceAll("domain:","")):""}</span></td><td>${v[5]?`<div class="ex">${v._examples&&v._examples[0]&&v._examples[0].furigana?ojFurigana(v._examples[0].furigana):esc(v[5])}</div><div class="exEn">${esc(v[6])}</div>`:""}${v._other?`<div class="pos">Also: ${esc(v._other)}</div>`:""}</td></tr>`; }).join("")}</tbody></table>`;
+    else if(cat==="kanji") html=`<table><thead><tr><th>✓</th><th>Kanji</th>${state.hide?`<th>Meaning</th>`:`<th>Meaning</th><th>Onyomi</th><th>Kunyomi</th><th>Example words</th>`}</tr></thead><tbody>${
+      slice.map(({item:k})=>{ const id=kid(lv,k), shown=!state.hide||state.open.has(id);
+        const term=`<td><button class="kanjiBig" data-kanji="${esc(k[0])}" data-set="${k._set}" data-id="${esc(id)}">${esc(k[0])}</button> <span class="badge ${k._set}">${k._set==="core"?"Core":k._set==="ext"?"Ext":"OpenJLPT"}</span></td>`;
+        if(!shown) return `<tr class="studyRow ${m[id]?"learned":""}" data-id="${esc(id)}"><td>${checkbox(id)}</td>${term}<td><button type="button" class="ghost showBtn" data-show="${esc(id)}">👁 Show</button></td></tr>`;
+        const detail=`<div class="detail"><strong>${esc(k[3])}</strong><br><span class="pos">Onyomi</span> <span class="rd">${esc(k[1]||"—")}</span> · <span class="pos">Kunyomi</span> <span class="rd">${esc(k[2]||"—")}</span>${k[6].length?`<br>${k[6].slice(0,3).map(c=>c[1]?`${esc(c[0])}（${esc(c[1])}）`:esc(c[0])).join("、")}`:""}</div>`;
+        return state.hide
+          ?`<tr class="studyRow ${m[id]?"learned":""}" data-id="${esc(id)}"><td>${checkbox(id)}</td>${term}<td>${detail}<button type="button" class="ghost strokeBtn" data-kanji="${esc(k[0])}" data-set="${k._set}">Stroke order</button> <button type="button" class="ghost hideBtn" data-hide="${esc(id)}">Hide</button></td></tr>`
+          :`<tr class="${m[id]?"learned":""}"><td>${checkbox(id)}</td>${term}<td>${esc(k[3])}</td><td class="rd">${esc(k[1]||"—")}</td><td class="rd">${esc(k[2]||"—")}</td><td>${k[6].slice(0,3).map(c=>c[1]?`${esc(c[0])}（${esc(c[1])}）`:esc(c[0])).join("、")}</td></tr>`; }).join("")}</tbody></table>`;
+    else html=slice.map(({item:g})=>`<details class="gram ${m[gid(g)]?"learned":""}" id="g-${esc(g.id)}" data-id="${esc(gid(g))}" ${state.open.has(gid(g))?"open":""}><summary>${checkbox(gid(g))} <strong>${esc(g.title)}</strong> <span class="badge ${g._set}">${g._set==="openjlpt"?"OpenJLPT":"Core"}</span> ${state.hide?`<span class="mean showLbl">${state.open.has(gid(g))?"Hide":"👁 Show"}</span>`:g.meaning?`<span class="mean">— ${esc(g.meaning)}</span>`:""}</summary>
+      <div class="gramBody">${state.hide&&g.meaning?`<p><strong>${esc(g.meaning)}</strong></p>`:""}<p><span class="form">${esc(g.form)}</span> <span class="pos">${esc(g.category)}</span></p><p>${esc(g.explanation)}</p>
       ${g.examples.map(e=>`<p class="ex">${e.furigana?ojFurigana(e.furigana):furigana(e.t)}${e.src?` <span class="pos">(${esc(e.src)})</span>`:""}<br><span class="exEn">${esc(e.en)}</span></p>`).join("")}
       ${g.errors&&g.errors.length?`<p class="errors"><strong>Common mistakes:</strong> ${g.errors.map(esc).join(" ")}</p>`:""}</div></details>`).join("");
     $("#listBody").innerHTML=html||`<p class="count">No items match.</p>`;
@@ -150,7 +169,37 @@ async function levelPage(lv,cat,page,query){ nav(lv); counts=counts||await load(
     const prev=$("#prevPg"),next=$("#nextPg");
     if(prev)prev.onclick=()=>{state.page--;render();scrollTo(0,0)};
     if(next)next.onclick=()=>{state.page++;render();scrollTo(0,0)};
-    document.querySelectorAll(".kanjiBig").forEach(b=>b.onclick=()=>kanjiDetail(lv,data.find(k=>k[0]===b.dataset.kanji&&k._set===b.dataset.set)));
+    document.querySelectorAll(".kanjiBig").forEach(b=>b.onclick=e=>{ e.stopPropagation();
+      if(state.hide){ toggleOpen(b.dataset.id); }
+      else kanjiDetail(lv,data.find(k=>k[0]===b.dataset.kanji&&k._set===b.dataset.set)); });
+    document.querySelectorAll(".strokeBtn").forEach(b=>b.onclick=e=>{ e.stopPropagation();
+      kanjiDetail(lv,data.find(k=>k[0]===b.dataset.kanji&&k._set===b.dataset.set)); });
+    document.querySelectorAll("[data-show]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); state.open.add(b.dataset.show); render(); });
+    document.querySelectorAll("[data-hide]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); state.open.delete(b.dataset.hide); render(); });
+    document.querySelectorAll("tr.studyRow").forEach(tr=>tr.onclick=e=>{
+      if(e.target.closest("input,button,a"))return; toggleOpen(tr.dataset.id); });
+    document.querySelectorAll("details.gram").forEach(d=>{
+      const sum=d.querySelector("summary");
+      if(sum)sum.addEventListener("click",e=>{ if(e.target.closest("input")){ const was=d.open;
+        // let the checkbox toggle, but undo the details open/close it triggers
+        setTimeout(()=>{ d.open=was; if(was)state.open.add(d.dataset.id); else state.open.delete(d.dataset.id); },0); } });
+      d.addEventListener("toggle",()=>{ if(d.open)state.open.add(d.dataset.id); else state.open.delete(d.dataset.id);
+        const lbl=d.querySelector(".showLbl"); if(lbl)lbl.textContent=d.open?"Hide":"👁 Show"; }); });
+    syncHideUI(slice);
+  }
+  function toggleOpen(id){ if(!id)return; if(state.open.has(id))state.open.delete(id); else state.open.add(id); render(); }
+  function syncHideUI(slice){
+    const t=$("#hideToggle"),hint=$("#hideHint"); if(!t)return;
+    t.textContent=state.hide?"🙈 Hide meanings: ON":"👁 Hide meanings: OFF";
+    t.setAttribute("aria-pressed",state.hide?"true":"false");
+    if(hint)hint.textContent=state.hide
+      ?"Study mode: only the word / kanji / pattern is shown. Think first, then tap it (or Show) to reveal reading, meaning and examples. Search still finds hidden meanings."
+      :"Meanings are shown. Turn Hide meanings ON to test yourself first.";
+    const showAll=$("#showAllBtn"),hideAll=$("#hideAllBtn");
+    if(showAll)showAll.onclick=()=>{ if(!state.hide){state.hide=true;setHideMeanings(true);}
+      (slice||[]).forEach(({item})=>state.open.add(cat==="vocab"?vid(lv,item):cat==="kanji"?kid(lv,item):gid(item))); render(); };
+    if(hideAll)hideAll.onclick=()=>{ state.open.clear(); render(); };
+    t.onclick=()=>{ state.hide=!state.hide; setHideMeanings(state.hide); if(!state.hide)state.open.clear(); render(); };
   }
   $("#listSearch").value=state.q;
   $("#listSearch").addEventListener("input",e=>{state.q=e.target.value.trim();state.page=1;render()});
@@ -158,7 +207,7 @@ async function levelPage(lv,cat,page,query){ nav(lv); counts=counts||await load(
   $("#learnSel").onchange=e=>{state.learn=e.target.value;state.page=1;render()};
   const setSel=$("#setSel"); if(setSel)setSel.onchange=e=>{state.set=e.target.value;state.page=1;render()};
   render();
-  if(query){ const det=document.querySelector("details.gram"); if(det&&cat==="grammar"){det.open=true;} }
+  if(query){ const det=document.querySelector("details.gram"); if(det&&cat==="grammar"){det.open=true; state.open.add(det.dataset.id);} }
 }
 async function kanjiDetail(lv,k){ if(!k)return;
   const strokeFile=k._set==="ext"?(lv==="N1"?"N1-strokes-ext-"+(k[0].codePointAt(0)%8):lv+"-strokes-ext"):lv+"-strokes";
