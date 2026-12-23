@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JLPT Japanese Study — N5 to N1 Lists</title>
+<meta name="description" content="Simple JLPT N5, N4, N3, N2 and N1 vocabulary, kanji and grammar lists. Search, study level by level, tick off what you have learned.">
+<link rel="icon" href="favicon.svg"><link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="assets/app.css"></head>
+<body>
+<header>
+  <a class="brand" href="#/"><span class="sun"></span> JLPT Japanese Study</a>
+  <nav id="levelNav" aria-label="Levels"></nav>
+</header>
+<div class="searchbar">
+  <input id="globalSearch" type="search" placeholder="Search vocabulary, kanji, hiragana, English, grammar…" aria-label="Search everything">
+  <select id="searchLevel" aria-label="Filter by level"><option value="">All levels</option></select>
+  <select id="searchCat" aria-label="Filter by category"><option value="">All categories</option><option value="vocab">Vocabulary</option><option value="kanji">Kanji</option><option value="grammar">Grammar</option></select>
+  <button id="searchBtn">Search</button>
+</div>
+<main id="app" aria-live="polite"><p class="loading">Loading…</p></main>
+<footer>
+  <p>JLPT does not publish a complete official vocabulary, kanji or grammar list — level lists here are community estimates for study.</p>
+  <p><a href="#/sources">Sources &amp; attribution</a> · Progress is saved only in this browser (localStorage). No account needed.</p>
+  <p class="footbtns"><button id="exportBtn">Export progress</button> <label class="importLbl">Import progress <input id="importFile" type="file" accept=".json,application/json" hidden></label> <button id="resetBtn" class="danger">Reset progress</button></p>
+</footer>
+<div id="modal" hidden role="dialog" aria-modal="true"><div class="modalCard"><button id="modalClose" aria-label="Close">✕</button><div id="modalBody"></div></div></div>
+<script src="assets/app.js"></script>
+</body></html>
