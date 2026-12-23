@@ -71,7 +71,7 @@ document.addEventListener("change",e=>{ if(e.target.classList.contains("learn"))
   const tr=e.target.closest("tr,.gram"); if(tr)tr.classList.toggle("learned",e.target.checked); updateProgressLine(); }});
 function updateProgressLine(){ const el=$("#progLine"); if(el&&el.dataset.lv){ const p=progressFor(el.dataset.lv,el.dataset.cat,+el.dataset.total);
   el.textContent=`Learned ${p.n} / ${p.total} (${p.pct}%)`; } }
-function nav(active){ $("#levelNav").innerHTML=LEVELS.map(l=>`<a href="#/${l}/vocab" class="${l===active?"on":""}">${l}</a>`).join(""); }
+function nav(active){ $("#levelNav").innerHTML=LEVELS.map(l=>`<a href="#/${l}/vocab" class="${l===active?"on":""}">${l}</a>`).join("")+`<a href="#/game" class="gameNav ${active==="game"?"on":""}">🎮 Game</a>`; }
 async function home(){ nav(""); counts=counts||await load("counts"); const m=learned();
   const cards=LEVELS.map(lv=>{ const c=counts[lv], tot=c.vocab+c.kanji+c.grammar;
     const done=["vocab","kanji","grammar"].reduce((a,cat)=>a+progressFor(lv,cat,c[cat]).n,0);
@@ -83,6 +83,7 @@ async function home(){ nav(""); counts=counts||await load("counts"); const m=lea
   $("#app").innerHTML=`<div class="hero"><div><div class="eyebrow">Your Japanese study companion</div><h1>Learn Japanese<br>step by step.</h1></div><div class="heroJp" aria-hidden="true">日本語</div></div>
   <h2 style="margin-top:0">JLPT Japanese Study Lists</h2>
   <p class="sub">Simple, organised lists for JLPT N5, N4, N3, N2 and N1. Open a level, study its vocabulary, kanji and grammar, tick the checkbox when you have learned an item, then move to the next level. Total: <strong>${totAll.toLocaleString()} items</strong> (${sum("vocab").toLocaleString()} vocabulary · ${sum("kanji").toLocaleString()} kanji · ${sum("grammar")} grammar). Each list has a <strong>Core</strong> set (curated JLPT estimate — study these first) and an <strong>Extended</strong> set (more real dictionary words/kanji, level estimated by frequency and kanji difficulty).</p>
+  <a class="gameBanner" href="#/game"><span class="gameBannerIcon">🎮</span><span><strong>Game Mode — guess kanji &amp; vocab!</strong><br><span class="count">Single player or two players pass-and-play with a friend · N5–N1</span></span><span class="gameBannerGo">Play →</span></a>
   <div class="levels">${cards}</div>
   <div class="note"><strong>Honest coverage note.</strong> JLPT does not publish a complete official list, so these are community-estimate study lists, not official JLPT lists. Vocabulary and kanji readings/meanings come from JMdict / KANJIDIC2 (EDRDG). Example sentences are real Tatoeba sentences where available (shown per level on each list). Extended vocabulary is real JMdict “common” entries not in the core lists, assigned to a level by frequency band and hardest-kanji difficulty — an estimate, so a few may feel easier or harder than their level. Extended kanji are the remaining jōyō/jinmeiyō/hyōgai kanji from KANJIDIC2 (core already covers almost all jōyō, so lower levels add only a few; N1 adds a large reference set). Grammar explanations are original project content, AI-assisted and not human-reviewed; no extra grammar patterns were invented. See <a href="#/sources">Sources &amp; attribution</a>.</div>
   <div class="note" style="margin-top:12px"><strong>OpenJLPT included.</strong> Each list also loads <a href="https://github.com/evanclan/OpenJLPT" target="_blank" rel="noopener">OpenJLPT</a> (CC BY-SA 4.0) live from its public repository via jsDelivr (raw GitHub fallback) — 7,811 words · 2,383 kanji · 526 grammar points upstream; items already in Core/Extended are de-duplicated, the rest appear with an <span class="badge openjlpt">OpenJLPT</span> badge. If you are offline, local Core/Extended lists still work.</div>`;
@@ -224,10 +225,269 @@ function sourcesPage(){ nav(""); $("#app").innerHTML=`<h1>Sources &amp; attribut
 <h2>Coverage</h2><p id="cov">Loading counts…</p>`;
  load("counts").then(c=>{counts=c;$("#cov").innerHTML=LEVELS.map(lv=>`${lv}: ${c[lv].vocab.toLocaleString()} vocabulary (${c[lv].vocabCore.toLocaleString()} core + ${c[lv].vocabExt.toLocaleString()} extended; ${c[lv].vocabExample.toLocaleString()} with example sentences), ${c[lv].kanji.toLocaleString()} kanji (${c[lv].kanjiCore.toLocaleString()} core + ${c[lv].kanjiExt.toLocaleString()} extended; ${c[lv].kanjiStroke.toLocaleString()} with stroke order), ${c[lv].grammar} grammar points (${c[lv].grammarTatoeba} with a Tatoeba example).`).join("<br>")});
 }
-function router(){ const h=location.hash.replace(/^#\/?/,""); const [path,qs]=h.split("?");
+
+// ===== GAME START (pure logic, unit-tested) =====
+const GameLogic=(()=>{
+  function shuffle(arr,rng){ const a=arr.slice(); const r=rng||Math.random;
+    for(let i=a.length-1;i>0;i--){ const j=Math.floor(r()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+  const cleanReading=s=>String(s||"").replace(/[-.・]/g,"").trim();
+  const readingTokens=s=>String(s||"").split(/[、,]/).map(cleanReading).filter(Boolean);
+  const shortMeaning=s=>String(s||"").split(";").map(x=>x.trim()).filter(Boolean).slice(0,2).join("; ");
+  const firstGloss=s=>String(s||"").split(";")[0].trim().toLowerCase();
+  function normalizeEntry(kind,lv,item){
+    if(kind==="vocab"){ if(!item||!item[0]||!item[1]||!item[3])return null;
+      return {kind,lv,word:item[0],reading:item[1],romaji:item[2]||"",meaning:item[3],
+        example:item[5]||"",exampleEn:item[6]||"",on:"",kun:"",examples:[]}; }
+    if(!item||!item[0]||!item[3])return null;
+    const on=readingTokens(item[1]),kun=readingTokens(item[2]);
+    if(!on.length&&!kun.length)return null;
+    return {kind,lv,word:item[0],reading:(kun[0]||on[0]),romaji:"",meaning:item[3],
+      example:(item[7]&&item[7][0])||"",exampleEn:(item[7]&&item[7][1])||"",
+      on:item[1]||"",kun:item[2]||"",onTokens:on,kunTokens:kun,
+      examples:Array.isArray(item[6])?item[6].slice(0,3):[]};
+  }
+  function buildEntries(pools,levels,category){
+    const out=[],seen=new Set();
+    for(const lv of levels){ const p=pools[lv]||{};
+      const kinds=category==="mixed"?["vocab","kanji"]:[category];
+      for(const kind of kinds) for(const item of (p[kind]||[])){
+        const e=normalizeEntry(kind,lv,item); if(!e)continue;
+        const key=kind+"|"+lv+"|"+e.word+"|"+e.reading;
+        if(seen.has(key))continue; seen.add(key); out.push(e); } }
+    return out;
+  }
+  function typesFor(e){ if(e.kind==="kanji")return ["meaning","reading"];
+    const t=["meaning","reverse"]; if(e.word!==e.reading)t.push("reading"); return t; }
+  function choiceValue(e,type){
+    if(type==="meaning")return shortMeaning(e.meaning);
+    if(type==="reverse")return e.word;
+    return e.reading; }
+  function makeQuestion(entry,entries,rng){
+    const r=rng||Math.random;
+    const peers=entries.filter(e=>e!==entry&&e.kind===entry.kind&&e.lv===entry.lv);
+    for(const type of shuffle(typesFor(entry),r)){
+      const correct=choiceValue(entry,type); if(!correct)continue;
+      const used=new Set([correct.toLowerCase()]); const distractors=[];
+      const targetReadings=new Set([...(entry.onTokens||[]),...(entry.kunTokens||[]),entry.reading].map(x=>x.toLowerCase()));
+      for(const p of shuffle(peers,r)){
+        const v=choiceValue(p,type); if(!v)continue; const k=v.toLowerCase();
+        if(used.has(k))continue;
+        if(type==="meaning"&&firstGloss(p.meaning)===firstGloss(entry.meaning))continue;
+        if(type==="reading"&&targetReadings.has(k))continue;
+        if(type==="reverse"&&p.word===entry.word)continue;
+        used.add(k); distractors.push(v);
+        if(distractors.length===3)break; }
+      if(distractors.length<3)continue;
+      const choices=shuffle([correct,...distractors],r);
+      const prompt=type==="reverse"?shortMeaning(entry.meaning):entry.word;
+      const promptSub=type==="meaning"?(entry.kind==="kanji"?"What does this kanji mean?":"What does this word mean?")
+        :type==="reading"?(entry.kind==="kanji"?"How do you read this kanji?":"How do you read this word?")
+        :"Which Japanese word means this?";
+      return {kind:entry.kind,lv:entry.lv,type,prompt,promptSub,choices,
+        answerIndex:choices.indexOf(correct),entry};
+    }
+    return null;
+  }
+  function makeQuestions(entries,count,rng){
+    const r=rng||Math.random; const questions=[]; const usedTargets=new Set();
+    for(const entry of shuffle(entries,r)){
+      if(questions.length>=count)break;
+      const key=entry.kind+"|"+entry.lv+"|"+entry.word+"|"+entry.reading;
+      if(usedTargets.has(key))continue;
+      const q=makeQuestion(entry,entries,r); if(!q)continue;
+      usedTargets.add(key); questions.push(q); }
+    if(questions.length<count)throw new Error("Not enough game questions in this selection");
+    return questions;
+  }
+  function createGame(settings,questions){
+    const names=settings.mode==="two"
+      ?[settings.name1||"Player 1",settings.name2||"Player 2"]
+      :[settings.name1||"You"];
+    return {settings,questions,index:0,answered:false,finished:false,
+      players:names.map(name=>({name,score:0,correct:0,answered:0,streak:0,bestStreak:0}))};
+  }
+  function currentPlayerIndex(game){ return game.settings.mode==="two"?game.index%2:0; }
+  function scoreFor(streak,timeLeft,timerSeconds){
+    let pts=100+Math.min(streak,5)*10;
+    if(timerSeconds&&timeLeft!=null)pts+=Math.max(0,Math.round(timeLeft/timerSeconds*50));
+    return pts; }
+  function answerCurrent(game,choiceIndex,timeLeft){
+    if(game.finished||game.answered)return null;
+    const q=game.questions[game.index]; if(!q)return null;
+    const player=game.players[currentPlayerIndex(game)];
+    const correct=choiceIndex===q.answerIndex;
+    const timedOut=choiceIndex==null;
+    player.answered++;
+    let points=0;
+    if(correct){ points=scoreFor(player.streak,timeLeft,game.settings.timer);
+      player.score+=points; player.correct++; player.streak++;
+      player.bestStreak=Math.max(player.bestStreak,player.streak); }
+    else player.streak=0;
+    game.answered=true; game.lastResult={correct,timedOut,choiceIndex,points,playerIndex:currentPlayerIndex(game)};
+    return game.lastResult;
+  }
+  function advance(game){
+    if(!game.answered)return false;
+    game.index++; game.answered=false; game.lastResult=null;
+    if(game.index>=game.questions.length){ game.finished=true; return false; }
+    return true;
+  }
+  function winner(game){
+    if(game.players.length<2)return game.players[0];
+    if(game.players[0].score===game.players[1].score)return null;
+    return game.players[0].score>game.players[1].score?game.players[0]:game.players[1];
+  }
+  return {shuffle,normalizeEntry,buildEntries,makeQuestion,makeQuestions,createGame,
+    currentPlayerIndex,scoreFor,answerCurrent,advance,winner,shortMeaning,readingTokens};
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=GameLogic;
+// ===== GAME END =====
+
+// ===== Game Mode UI =====
+const GAME_STATS_LS="jlpt-game-stats-v1", GAME_SETUP_LS="jlpt-game-setup-v1";
+let gameState=null, gameTimerId=null, gameDeadline=0, gameEntriesCache=null, gameSettingsCache=null;
+function gameStats(){ try{return Object.assign({played:0,bestScore:0,bestStreak:0},JSON.parse(localStorage.getItem(GAME_STATS_LS)||"{}"))}catch(e){return{played:0,bestScore:0,bestStreak:0}} }
+function saveGameStats(s){ try{localStorage.setItem(GAME_STATS_LS,JSON.stringify(s))}catch(e){} }
+function stopGameTimer(){ if(gameTimerId){clearInterval(gameTimerId);gameTimerId=null;} }
+function gameSetupPage(){ nav("game"); stopGameTimer(); gameState=null;
+  let saved={}; try{saved=JSON.parse(localStorage.getItem(GAME_SETUP_LS)||"{}")}catch(e){}
+  const st=gameStats();
+  const sel=(id,val)=>saved[id]===val?"selected":"";
+  $("#app").innerHTML=`<h1>🎮 Game Mode</h1>
+  <p class="sub">Guess vocabulary and kanji from N5 to N1. Play alone, or pass the phone to a friend — two players take turns on the same device. Questions come from the Core lists on this site, so it works offline too.</p>
+  <div class="gameStats"><span>🎲 Games played: <strong>${st.played}</strong></span><span>🏆 Best score: <strong>${st.bestScore}</strong></span><span>🔥 Best streak: <strong>${st.bestStreak}</strong></span></div>
+  <form id="gameForm" class="gameCard">
+    <h2>Players</h2>
+    <div class="gameModes">
+      <label class="modeCard"><input type="radio" name="mode" value="single" ${saved.mode!=="two"?"checked":""}><strong>👤 Single Player</strong><span>Beat your best score and streak.</span></label>
+      <label class="modeCard"><input type="radio" name="mode" value="two" ${saved.mode==="two"?"checked":""}><strong>👥 Two Players</strong><span>Same phone, pass-and-play with a friend.</span></label>
+    </div>
+    <div class="gameNames">
+      <label>Player 1 name <input id="gName1" maxlength="20" placeholder="Player 1" value="${esc(saved.name1||"")}"></label>
+      <label id="gName2Wrap">Player 2 name <input id="gName2" maxlength="20" placeholder="Player 2" value="${esc(saved.name2||"")}"></label>
+    </div>
+    <div class="gameGrid">
+      <label>Level <select id="gLevel">
+        <option value="mixed" ${sel("level","mixed")}>Mixed N5–N1</option>
+        ${LEVELS.map(l=>`<option value="${l}" ${sel("level",l)}>${l}</option>`).join("")}</select></label>
+      <label>Category <select id="gCat">
+        <option value="mixed" ${sel("category","mixed")}>Vocab + Kanji</option>
+        <option value="vocab" ${sel("category","vocab")}>Vocabulary only</option>
+        <option value="kanji" ${sel("category","kanji")}>Kanji only</option></select></label>
+      <label>Questions <select id="gRounds">
+        <option value="10" ${String(saved.rounds)==="10"?"selected":""}>10 questions</option>
+        <option value="20" ${String(saved.rounds)==="20"?"selected":""}>20 questions</option></select></label>
+      <label>Timer <select id="gTimer">
+        <option value="15" ${String(saved.timer)==="15"?"selected":""}>15 seconds each</option>
+        <option value="0" ${String(saved.timer)==="0"?"selected":""}>No timer</option></select></label>
+    </div>
+    <p class="count" id="gTwoNote">Two players alternate turns — with 10 questions, each player answers 5.</p>
+    <button type="submit" class="gameStart" id="gStart">▶ Start game</button>
+    <p class="count" id="gError" role="alert"></p>
+  </form>`;
+  const syncMode=()=>{ const two=document.querySelector('input[name=mode]:checked').value==="two";
+    $("#gName2Wrap").style.display=two?"":"none"; $("#gTwoNote").style.display=two?"":"none"; };
+  document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=syncMode); syncMode();
+  $("#gameForm").onsubmit=async e=>{ e.preventDefault();
+    const settings={mode:document.querySelector('input[name=mode]:checked').value,
+      name1:$("#gName1").value.trim()||"Player 1",name2:$("#gName2").value.trim()||"Player 2",
+      level:$("#gLevel").value,category:$("#gCat").value,
+      rounds:+$("#gRounds").value,timer:+$("#gTimer").value};
+    try{localStorage.setItem(GAME_SETUP_LS,JSON.stringify(settings))}catch(err){}
+    $("#gStart").disabled=true; $("#gStart").textContent="Loading questions…"; $("#gError").textContent="";
+    try{ await startGame(settings); }
+    catch(err){ $("#gStart").disabled=false; $("#gStart").textContent="▶ Start game";
+      $("#gError").textContent="Could not load game data. Check your connection once (lists cache for offline), then try again."; } };
+}
+async function loadGameEntries(settings){
+  const levels=settings.level==="mixed"?LEVELS:[settings.level];
+  const pools={};
+  await Promise.all(levels.map(async lv=>{ pools[lv]={};
+    if(settings.category!=="kanji")pools[lv].vocab=await load(lv+"-vocab");
+    if(settings.category!=="vocab")pools[lv].kanji=await load(lv+"-kanji"); }));
+  return GameLogic.buildEntries(pools,levels,settings.category);
+}
+async function startGame(settings){
+  gameEntriesCache=await loadGameEntries(settings); gameSettingsCache=settings;
+  const questions=GameLogic.makeQuestions(gameEntriesCache,settings.rounds);
+  gameState=GameLogic.createGame(settings,questions);
+  renderGameQuestion();
+}
+function playerChip(game,i){ const p=game.players[i];
+  const turn=!game.finished&&GameLogic.currentPlayerIndex(game)===i;
+  return `<span class="playerChip p${i+1} ${turn?"turn":""}">${i===0?"🔴":"🔵"} ${esc(p.name)}: <strong>${p.score}</strong>${p.streak>1?` 🔥${p.streak}`:""}</span>`; }
+function renderGameQuestion(){ stopGameTimer(); const game=gameState; if(!game)return;
+  if(game.finished)return renderGameResult();
+  const q=game.questions[game.index], pi=GameLogic.currentPlayerIndex(game), player=game.players[pi];
+  nav("game");
+  $("#app").innerHTML=`<div class="gameTop">
+    <span class="count">Question ${game.index+1} / ${game.questions.length}</span>
+    <span class="tag">${q.lv}</span><span class="count">${q.kind==="vocab"?"Vocabulary":"Kanji"}</span>
+    ${game.settings.timer?`<span class="gameTimer" id="gTimerBox">⏱ ${game.settings.timer}s</span>`:""}
+    <a href="#/game" class="count">✕ Quit</a></div>
+  <div class="bar gameBar"><i style="width:${game.index/game.questions.length*100}%"></i></div>
+  <div class="playerChips">${game.players.map((_,i)=>playerChip(game,i)).join("")}</div>
+  ${game.settings.mode==="two"?`<p class="turnBanner p${pi+1}">${pi===0?"🔴":"🔵"} ${esc(player.name)}'s turn — pass the phone!</p>`:""}
+  <div class="gameCard questionCard">
+    <p class="count">${esc(q.promptSub)}</p>
+    <div class="gamePrompt ${q.type==="reverse"?"en":""}">${esc(q.prompt)}</div>
+    <div class="choices">${q.choices.map((c,i)=>`<button class="choice" data-i="${i}">${esc(c)}</button>`).join("")}</div>
+    <div id="gFeedback" aria-live="polite"></div>
+  </div>`;
+  document.querySelectorAll(".choice").forEach(b=>b.onclick=()=>answerGame(+b.dataset.i));
+  if(game.settings.timer){ gameDeadline=Date.now()+game.settings.timer*1000;
+    gameTimerId=setInterval(()=>{ const box=$("#gTimerBox"); if(!box||!gameState||gameState.answered){stopGameTimer();return;}
+      const left=Math.max(0,(gameDeadline-Date.now())/1000);
+      box.textContent="⏱ "+Math.ceil(left)+"s"; box.classList.toggle("low",left<=5);
+      if(left<=0){ stopGameTimer(); answerGame(null); } },100); }
+}
+function answerGame(choiceIndex){ const game=gameState; if(!game||game.answered)return;
+  stopGameTimer();
+  const timeLeft=game.settings.timer?Math.max(0,(gameDeadline-Date.now())/1000):null;
+  const res=GameLogic.answerCurrent(game,choiceIndex,timeLeft); if(!res)return;
+  const q=game.questions[game.index], e=q.entry;
+  document.querySelectorAll(".choice").forEach((b,i)=>{ b.disabled=true;
+    if(i===q.answerIndex)b.classList.add("correct");
+    else if(i===choiceIndex)b.classList.add("wrong"); });
+  const ex=e.kind==="kanji"
+    ?`<strong>${esc(e.word)}</strong> — ${esc(e.meaning)}<br>Onyomi: ${esc(e.on||"—")} · Kunyomi: ${esc(e.kun||"—")}${e.examples.length?`<br>Example words: ${e.examples.map(x=>esc(x[0])+"（"+esc(x[1])+"）").join("、")}`:""}`
+    :`<strong>${esc(e.word)}</strong>（${esc(e.reading)}${e.romaji?" · "+esc(e.romaji):""}）— ${esc(e.meaning)}${e.example?`<br><span class="ex">${esc(e.example)}</span><br><span class="exEn">${esc(e.exampleEn)}</span>`:""}`;
+  const last=game.index>=game.questions.length-1;
+  const nextPi=game.settings.mode==="two"?(game.index+1)%2:0;
+  $("#gFeedback").innerHTML=`<div class="feedback ${res.correct?"good":"bad"}">
+    <strong>${res.timedOut?"⏰ Time up!":res.correct?"✅ Correct! +"+res.points+" points":"❌ Not quite."}</strong>
+    <p>${ex}</p></div>
+    <button class="gameStart" id="gNext">${last?"🏁 See result":game.settings.mode==="two"?`Pass to ${esc(game.players[nextPi].name)} →`:"Next question →"}</button>`;
+  document.querySelector(".playerChips").innerHTML=game.players.map((_,i)=>playerChip(game,i)).join("");
+  $("#gNext").focus();
+  $("#gNext").onclick=()=>{ GameLogic.advance(game);
+    if(game.finished)renderGameResult(); else renderGameQuestion(); };
+}
+function renderGameResult(){ stopGameTimer(); const game=gameState; if(!game)return;
+  nav("game");
+  if(!game._statsSaved){ game._statsSaved=true; const st=gameStats(); st.played++;
+    st.bestScore=Math.max(st.bestScore,...game.players.map(p=>p.score));
+    st.bestStreak=Math.max(st.bestStreak,...game.players.map(p=>p.bestStreak));
+    saveGameStats(st); }
+  const win=GameLogic.winner(game);
+  const title=game.settings.mode==="two"
+    ?(win?`🏆 ${esc(win.name)} wins!`:"🤝 It's a draw!")
+    :`🎉 Game complete, ${esc(game.players[0].name)}!`;
+  $("#app").innerHTML=`<div class="gameCard resultCard"><h1>${title}</h1>
+  ${game.players.map((p,i)=>`<div class="resultRow p${i+1}"><span>${i===0?"🔴":"🔵"} ${esc(p.name)}</span>
+    <strong>${p.score} pts</strong><span class="count">${p.correct}/${p.answered} correct · best streak 🔥${p.bestStreak}</span></div>`).join("")}
+  <p class="count">${game.settings.level==="mixed"?"Mixed N5–N1":game.settings.level} · ${game.settings.category==="mixed"?"Vocab + Kanji":game.settings.category} · ${game.questions.length} questions</p>
+  <div class="gameActions"><button class="gameStart" id="gRematch">🔁 Rematch</button>
+  <a class="ghostBtn" href="#/game">Change settings</a><a class="ghostBtn" href="#/">Home</a></div></div>`;
+  $("#gRematch").onclick=()=>{ const questions=GameLogic.makeQuestions(gameEntriesCache,gameSettingsCache.rounds);
+    gameState=GameLogic.createGame(gameSettingsCache,questions); renderGameQuestion(); };
+}
+
+function router(){ stopGameTimer(); const h=location.hash.replace(/^#\/?/,""); const [path,qs]=h.split("?");
   const parts=path.split("/").filter(Boolean); const params=new URLSearchParams(qs||"");
   window.scrollTo(0,0);
   if(parts.length===0)return home();
+  if(parts[0]==="game")return gameSetupPage();
   if(parts[0]==="sources")return sourcesPage();
   if(parts[0]==="search")return searchPage(params.get("q")||"",params.get("lv")||"",params.get("cat")||"");
   if(LEVELS.includes(parts[0]))return levelPage(parts[0],CATS.some(c=>c[0]===parts[1])?parts[1]:"vocab",1,params.get("q")||"");
