@@ -27,6 +27,12 @@ common-mistake notes and 216 points also have a real Tatoeba example sentence.
 
 ## Features
 - Level pages with Vocabulary / Kanji / Grammar tabs, tables, 100 items per page
+- 🙈 Hide-meanings study mode (ON by default, preference saved in localStorage):
+  lists first show only the vocabulary word / kanji / grammar pattern; tap the
+  item or its Show button to reveal reading, meaning and examples, Hide to
+  collapse again. Global Hide meanings ON/OFF toggle plus Show all / Hide all
+  for the current page. Learned checkboxes work without expanding, and list
+  search still searches the hidden readings/meanings.
 - Core / Extended filter, learned filter, search within a list, sorting
 - Vocabulary: Japanese, hiragana, romaji (Hepburn, generated), English, tags
   (expression/counter/keigo/proverb/domain), example sentence where available
