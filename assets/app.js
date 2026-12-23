@@ -288,15 +288,21 @@ const GameLogic=(()=>{
     }
     return null;
   }
+  const MAX_QUESTIONS=100;
   function makeQuestions(entries,count,rng){
     const r=rng||Math.random; const questions=[]; const usedTargets=new Set();
+    const wanted=Math.max(1,Math.min(MAX_QUESTIONS,Math.floor(count)||10));
     for(const entry of shuffle(entries,r)){
-      if(questions.length>=count)break;
+      if(questions.length>=wanted)break;
       const key=entry.kind+"|"+entry.lv+"|"+entry.word+"|"+entry.reading;
       if(usedTargets.has(key))continue;
       const q=makeQuestion(entry,entries,r); if(!q)continue;
       usedTargets.add(key); questions.push(q); }
-    if(questions.length<count)throw new Error("Not enough game questions in this selection");
+    // Graceful cap: if the selection has fewer unique targets than requested
+    // (e.g. a tiny pool), play with what is available instead of failing.
+    // The UI notes the reduction when questions.length < requested.
+    if(!questions.length)throw new Error("Not enough game questions in this selection");
+    questions.requested=wanted;
     return questions;
   }
   function createGame(settings,questions){
@@ -337,7 +343,7 @@ const GameLogic=(()=>{
     if(game.players[0].score===game.players[1].score)return null;
     return game.players[0].score>game.players[1].score?game.players[0]:game.players[1];
   }
-  return {shuffle,normalizeEntry,buildEntries,makeQuestion,makeQuestions,createGame,
+  return {shuffle,normalizeEntry,buildEntries,makeQuestion,makeQuestions,MAX_QUESTIONS,createGame,
     currentPlayerIndex,scoreFor,answerCurrent,advance,winner,shortMeaning,readingTokens};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=GameLogic;
@@ -375,24 +381,26 @@ function gameSetupPage(){ nav("game"); stopGameTimer(); gameState=null;
         <option value="vocab" ${sel("category","vocab")}>Vocabulary only</option>
         <option value="kanji" ${sel("category","kanji")}>Kanji only</option></select></label>
       <label>Questions <select id="gRounds">
-        <option value="10" ${String(saved.rounds)==="10"?"selected":""}>10 questions</option>
-        <option value="20" ${String(saved.rounds)==="20"?"selected":""}>20 questions</option></select></label>
+        ${[10,20,50,100].map(n=>`<option value="${n}" ${String(saved.rounds)===String(n)?"selected":""}>${n} questions</option>`).join("")}</select></label>
       <label>Timer <select id="gTimer">
         <option value="15" ${String(saved.timer)==="15"?"selected":""}>15 seconds each</option>
         <option value="0" ${String(saved.timer)==="0"?"selected":""}>No timer</option></select></label>
     </div>
-    <p class="count" id="gTwoNote">Two players alternate turns — with 10 questions, each player answers 5.</p>
+    <p class="count" id="gTwoNote"></p>
     <button type="submit" class="gameStart" id="gStart">▶ Start game</button>
     <p class="count" id="gError" role="alert"></p>
   </form>`;
   const syncMode=()=>{ const two=document.querySelector('input[name=mode]:checked').value==="two";
-    $("#gName2Wrap").style.display=two?"":"none"; $("#gTwoNote").style.display=two?"":"none"; };
-  document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=syncMode); syncMode();
+    const rounds=+$("#gRounds").value;
+    $("#gName2Wrap").style.display=two?"":"none"; $("#gTwoNote").style.display=two?"":"none";
+    $("#gTwoNote").textContent=`Two players alternate turns — with ${rounds} questions, each player answers ${rounds/2}.`; };
+  document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=syncMode);
+  $("#gRounds").onchange=syncMode; syncMode();
   $("#gameForm").onsubmit=async e=>{ e.preventDefault();
     const settings={mode:document.querySelector('input[name=mode]:checked').value,
       name1:$("#gName1").value.trim()||"Player 1",name2:$("#gName2").value.trim()||"Player 2",
       level:$("#gLevel").value,category:$("#gCat").value,
-      rounds:+$("#gRounds").value,timer:+$("#gTimer").value};
+      rounds:Math.min(100,+$("#gRounds").value||10),timer:+$("#gTimer").value};
     try{localStorage.setItem(GAME_SETUP_LS,JSON.stringify(settings))}catch(err){}
     $("#gStart").disabled=true; $("#gStart").textContent="Loading questions…"; $("#gError").textContent="";
     try{ await startGame(settings); }
@@ -411,6 +419,8 @@ async function startGame(settings){
   gameEntriesCache=await loadGameEntries(settings); gameSettingsCache=settings;
   const questions=GameLogic.makeQuestions(gameEntriesCache,settings.rounds);
   gameState=GameLogic.createGame(settings,questions);
+  if(questions.length<settings.rounds)gameState.note=
+    `Only ${questions.length} unique questions are available in this selection, so this game has ${questions.length} instead of ${settings.rounds}.`;
   renderGameQuestion();
 }
 function playerChip(game,i){ const p=game.players[i];
@@ -426,6 +436,7 @@ function renderGameQuestion(){ stopGameTimer(); const game=gameState; if(!game)r
     ${game.settings.timer?`<span class="gameTimer" id="gTimerBox">⏱ ${game.settings.timer}s</span>`:""}
     <a href="#/game" class="count">✕ Quit</a></div>
   <div class="bar gameBar"><i style="width:${game.index/game.questions.length*100}%"></i></div>
+  ${game.note?`<p class="count">${esc(game.note)}</p>`:""}
   <div class="playerChips">${game.players.map((_,i)=>playerChip(game,i)).join("")}</div>
   ${game.settings.mode==="two"?`<p class="turnBanner p${pi+1}">${pi===0?"🔴":"🔵"} ${esc(player.name)}'s turn — pass the phone!</p>`:""}
   <div class="gameCard questionCard">
@@ -480,7 +491,10 @@ function renderGameResult(){ stopGameTimer(); const game=gameState; if(!game)ret
   <div class="gameActions"><button class="gameStart" id="gRematch">🔁 Rematch</button>
   <a class="ghostBtn" href="#/game">Change settings</a><a class="ghostBtn" href="#/">Home</a></div></div>`;
   $("#gRematch").onclick=()=>{ const questions=GameLogic.makeQuestions(gameEntriesCache,gameSettingsCache.rounds);
-    gameState=GameLogic.createGame(gameSettingsCache,questions); renderGameQuestion(); };
+    gameState=GameLogic.createGame(gameSettingsCache,questions);
+    if(questions.length<gameSettingsCache.rounds)gameState.note=
+      `Only ${questions.length} unique questions are available in this selection, so this game has ${questions.length} instead of ${gameSettingsCache.rounds}.`;
+    renderGameQuestion(); };
 }
 
 function router(){ stopGameTimer(); const h=location.hash.replace(/^#\/?/,""); const [path,qs]=h.split("?");
