@@ -39,7 +39,7 @@ common-mistake notes and 216 points also have a real Tatoeba example sentence.
 - Data split per level/category in `data/*.json`, lazy-loaded; search index
   loads on first search
 - 🎮 Game Mode (`#/game`): guess vocabulary/kanji meanings and readings (4 choices)
-  for N5, N4, N3, N2, N1 or Mixed; Vocab / Kanji / both; 10 or 20 questions;
+  for N5, N4, N3, N2, N1 or Mixed; Vocab / Kanji / both; 10, 20, 50 or 100 questions (max 100);
   optional 15-second timer. Single player (score + streak) or two players
   pass-and-play on the same phone (enter names, alternate turns, winner at the
   end, rematch). Questions use the local Core lists only, so the game works
